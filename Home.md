@@ -22,7 +22,7 @@ Here we describe machine learning methods adapted for use in drug design. We loa
 from the utility objects
 implemented in [moleculegen/tests/utils.py](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/tests/utils.py).
 
-## Data
+### Data
 The main paper introduces a statistical language model for a molecular data set. Accordingly, a molecule is represented as a **SMILES** string. To transform the data into a measurable sample, we use either an **embedding layer** or **one-hot encoding**.
 
 First, let's create a data set with [`SMILESDataset`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/data.py#L23):
