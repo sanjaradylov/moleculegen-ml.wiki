@@ -31,42 +31,57 @@ First, let's create a data set with [`SMILESDataset`](https://github.com/sanjara
 >>> from moleculegen.tests.utils import TempSMILESFile
 >>> with TempSMILESFile() as temp_file:
 ...     dataset = SMILESDataset(temp_file.file_handler.name)
-...     print(''.join(dataset[0:3]))
-N#N
-CN=C=O
-[Cu+2].[O-]S(=O)(=O)[O-]
+...     print('\n'.join(dataset[0:3]))
+{N#N}
+{CN=C=O}
+{[Cu+2].[O-]S(=O)(=O)[O-]}
 ```
-In `dataset`, we store all the molecules in row, SMILES representation. But a measurable set of molecules is obtained by first creating a [`Vocabulary`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/vocab.py#L74). `Vocabulary` is a class that stores a set of unique tokens, which are converted into IDs, and provides API for token-to-id and id-to-token conversion. Let's create a vocabulary using our `dataset` as well as save a corpus of token IDs (set `need_corpus=True` in `Vocabulary`).
+Here tokens `{` and `}` indicate the beginning and the end of a SMILES string respectively. Other tokens such as `Cu`, `0`, `=`, etc. belong to our SMILES vocabulary, which is described below.
+
+In `dataset`, we store all the molecules in a raw SMILES representation. But a measurable set of molecules is obtained by first creating a [`Vocabulary`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/vocab.py#L29). `Vocabulary` is a class that stores various statistics gained from the data. It stores a (sub)set of unique tokens from [`Token`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/base.py#L16) API, which are converted into IDs, and provides API for token-to-id and id-to-token conversion. Let's create a vocabulary using our `dataset` as well as save a corpus of token IDs (set `need_corpus=True` in `Vocabulary`).
 
 ```python
 >>> from moleculegen import Vocabulary
 >>> vocab = Vocabulary(dataset=dataset, need_corpus=True)
->>> vocab.idx_to_token[:3]  # Stores the set of unique tokens arranged by IDs.
-['N', '#', '\n']
+>>> vocab.idx_to_token[-3:]  # Stores the set of unique tokens arranged by IDs.
+['n', '(', '1']
 ```
 
 The `corpus` attribute refers to the IDs of all the tokens in the data:
 
 ```python
 >>> vocab.corpus[0], vocab.corpus[1]
-([0, 1, 0, 2], [3, 0, 4, 3, 4, 5, 2])
->>> vocab.get_tokens(vocab.corpus[0]), vocab.get_tokens(vocab.corpus[1])  # Convert the IDs back to tokens.
-(['N', '#', 'N', '\n'], ['C', 'N', '=', 'C', '=', 'O', '\n'])
+([2, 20, 23, 20, 3], [2, 9, 20, 13, 9, 13, 22, 3])
+>>> # Convert the IDs back to tokens.
+>>> vocab.get_tokens(vocab.corpus[0]), vocab.get_tokens(vocab.corpus[1])
+(['{', 'N', '#', 'N', '}'], ['{', 'C', 'N', '=', 'C', '=', 'O', '}'])
 ```
 
 Next, we should create a data loader that can sample mini-batches to pass into the model. We use
-[`SMILESDataloader`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/data.py#L85):
+[`SMILESDataloader`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/data.py#L89):
 
 ```python
 >>> from moleculegen import SMILESDataLoader
 >>> dataloader = SMILESDataLoader(batch_size=2, n_steps=4, vocab=vocab)
 >>> mini_batch = next(iter(dataloader))
->>> mini_batch.__doc__
-Batch(x, y, v_x, v_y, s): Named tuple that stores mini-batch items
+>>> print(mini_batch.__doc__)
+Named tuple that stores mini-batch items.
+    Attributes
+    ----------
+    x : mxnet.np.ndarray
+        Input sample.
+    y : mxnet.np.ndarray
+        Output sample.
+    v_x : mxnet.np.ndarray
+        Valid lengths for input sample.
+    v_y : mxnet.np.ndarray
+        Valid lengths for output sample.
+    s : bool
+        Whether to (re-)initialize state or not.
 ```
 
 `dataloader` iterates over mini-batches, sampling objects of type
-[`Batch`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/utils.py#L21),
+[`Batch`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/base.py#L164),
 which stores input samples (`x`), output samples (`y`), valid lengths of samples (`v_x` and `v_y`), and a flag that
 indicates the model state initialization (`s`).
 
@@ -78,9 +93,9 @@ Let *S* be a molecule represented as a SMILES string, which contains *T* symbols
 ![P] 
 
 **Autoregressive models**, particularly **recurrent neural networks**, are a good choice for this setup.
-[`SMILESRNNModel`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/model.py#L40)
+[`SMILESRNNModel`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/model.py#L77)
 defines a deep neural network comprising embedding, recurrent, and dense layers. We are free to use any embedding, recurrent, and sequential dense layers from [Gluon](https://mxnet.incubator.apache.org/api/python/docs/api/gluon/index.html).
-Also, [`OneHotEncoder`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/model.py#L14)
+Also, [`OneHotEncoder`](https://github.com/sanjaradylov/moleculegen-ml/blob/master/moleculegen/model.py#L51)
 can be passed as an embedding layer.
 
 ```python
@@ -89,9 +104,12 @@ can be passed as an embedding layer.
 >>> embedding = OneHotEncoder(len(vocab))
 >>> rnn = gluon.rnn.LSTM(hidden_size=32)
 >>> dense = gluon.nn.Dense(len(vocab))
+>>> # Declare a model.
 >>> model = SMILESRNNModel(embedding, rnn, dense)
->>> model.initialize()  # Initialize the parameters of the model.
->>> state = model.begin_state(batch_size=dataloader.batch_size)  # Initialize the state of the model.
+>>> # Initialize the parameters of the model.
+>>> model.initialize()
+>>> # Initialize the state of the model.
+>>> state = model.begin_state(batch_size=dataloader.batch_size)
 ```
 
 The full training and generation processes are implemented in
